@@ -28,7 +28,7 @@ Four kinds of thing are declared:
   agents; on the person's own workspace Studio what a design verb draws is committed as the
   agent's change set (the page syncs it with `by_page_action`), and only the course's verbs,
   which would replace the design with a lesson's, stay off.
-* ACTIONS and TOOLS -- the page actions (`service.PAGE_ACTIONS`, implemented in web/pageact.js)
+* ACTIONS and TOOLS -- the page actions (`PAGE_ACTIONS`, implemented in web/pageact.js)
   and the MCP tools (`mcp_server._tools`), declared by the code that serves them.
 
 `manifest()` is all of it as one document: `qccd_read_reference(section='interface')`.
@@ -40,7 +40,14 @@ import json
 import re
 from pathlib import Path
 
-__all__ = ["OUT_OF_LINE", "DECLARED_FORMS", "editor_api", "api_keys", "page_contract", "manifest", "places"]
+__all__ = [
+    "OUT_OF_LINE", "DECLARED_FORMS", "PAGE_ACTIONS", "editor_api", "api_keys",
+    "page_contract", "manifest", "places",
+]
+
+# The browser dispatcher in web/pageact.js implements these actions.
+PAGE_ACTIONS = ("read", "scroll", "highlight", "click", "fill", "press", "navigate", "step", "open_lesson",
+                "studio", "wait", "comments", "comment", "reply", "resolve")
 
 _REPO_PKG = Path(__file__).resolve().parents[1]
 EDITOR_JS = _REPO_PKG / "viz" / "js" / "editor.js"
@@ -167,7 +174,6 @@ def page_contract(*, site_index: list | None = None, design_page: bool = False, 
 def manifest(ws=None, site_index: list | None = None) -> dict:
     """The whole interface as one document, generated from the code that implements it."""
     from .mcp_server import _tools
-    from .service import PAGE_ACTIONS
     from .site_guide import studio_hints
     api = editor_api()
     return {

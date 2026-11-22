@@ -36,6 +36,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from .app import Workspace, WorkspaceError
+from .interface import PAGE_ACTIONS
 from .jsonsafe import JSONRejected, Limits, strict_loads
 
 __all__ = ["create_app", "serve", "ServiceState"]
@@ -1197,11 +1198,6 @@ def _contract(**kw) -> str:
 
 def _pageact() -> str:
     return (_WEB / "pageact.js").read_text(encoding="utf-8")
-
-
-#: what an agent may do on a page (web/pageact.js implements each; nothing else runs)
-PAGE_ACTIONS = ("read", "scroll", "highlight", "click", "fill", "press", "navigate", "step", "open_lesson",
-                "studio", "wait", "comments", "comment", "reply", "resolve")
 
 
 def _chat_page(state: ServiceState, web_origin: str | None, page: str) -> str:
