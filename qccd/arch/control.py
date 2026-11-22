@@ -63,7 +63,7 @@ GROUPINGS = ("direct", "broadcast", "row", "column", "row_column", "explicit")
 #:              verdict without an edit.
 #: ``"lab"``    the tiling is FIXED TO THE CHIP AXES.  "move +x" is one waveform and
 #:              "move -x" is a different one, so a path that turns needs a channel per
-#:              direction it turns into.  R19.
+#:              direction it turns into.  R19b.
 FRAMES = ("path", "lab")
 
 
@@ -390,7 +390,7 @@ def build_control_plane(device, control: Mapping) -> ControlPlane:
         plane.notes.append(
             "lab frame: the electrode tiling is fixed to the chip axes, so '+x' and "
             "'-x' are different waveforms and a path that turns needs one channel "
-            "group per direction it turns into (R19)")
+            "group per direction it turns into (R19b)")
     else:
         plane.notes.append(
             "path frame: the electrode tiling follows the trap axis, so one waveform "

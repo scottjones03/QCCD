@@ -60,7 +60,7 @@ def test_a_lab_frame_rotation_is_not_one_waveform_and_r4c_is_the_only_rule_that_
     """THE ISOLATING WITNESS.
 
     R4d passes -- every channel of the four-group map is uniform, the wiring CAN produce
-    this cycle.  R19 passes -- four groups for four directions.  R11 passes -- one
+    this cycle.  R19b passes -- four groups for four directions.  R11 passes -- one
     direction along the loop.  R4 passes -- the class is declared.  The only thing wrong
     is what the PROGRAM said about itself.
     """
@@ -129,7 +129,7 @@ def _grid_prog(parts, place, broadcast=False):
                     participants=parts, broadcast=broadcast)])
 
 
-def test_the_two_wirings_were_indistinguishable_before():
+def test_the_two_wirings_have_the_same_verdict_without_a_broadcast_claim():
     """The defect, pinned.  Same graph, same file, 5,760 DACs against 44, one verdict.
 
     If this ever starts failing because the two devices diverge for some other reason,
@@ -143,22 +143,23 @@ def test_the_two_wirings_were_indistinguishable_before():
     p = _grid_prog(parts, place)
     assert json.dumps(p.to_json(), sort_keys=True) == json.dumps(
         _grid_prog(parts, place).to_json(), sort_keys=True)
-    assert fired(p, g)[0] == set()
-    assert fired(p, d)[0] == set()
+    assert fired(p, g)[0] == {"R22"}
+    assert fired(p, d)[0] == {"R22"}
 
 
 def test_per_site_is_refuted_by_broadcast_wiring():
     d = load(ROOT / "arch" / "deck_unit_cell.arch.json")
     parts, place = _four_hops(load(ROOT / "arch" / "grid9x9.arch.json"))
     rules, rep = fired(_grid_prog(parts, place, "per_site"), d)
-    assert rules == {"R4c"}, rules
-    assert "with one waveform" in str(rep.rules.violations[0])
+    assert rules == {"R4c", "R22"}, rules
+    claim = next(v for v in rep.rules.violations if v.rule == "R4c")
+    assert "with one waveform" in claim.message
 
 
 def test_per_site_is_satisfied_by_direct_wiring():
     g = load(ROOT / "arch" / "grid9x9.arch.json")
     parts, place = _four_hops(g)
-    assert fired(_grid_prog(parts, place, "per_site"), g)[0] == set()
+    assert fired(_grid_prog(parts, place, "per_site"), g)[0] == {"R22"}
 
 
 # -------------------------------------------------------------------- optics
@@ -277,7 +278,7 @@ def test_the_builder_carries_the_claim_without_a_new_verb():
     new VERB would break that on the spot; a keyword argument does not."""
     from qccd.api import PROGRAM_METHODS, Machine
 
-    assert len(PROGRAM_METHODS) == 12, PROGRAM_METHODS
+    assert "broadcast" not in PROGRAM_METHODS
     m = Machine(load(ROOT / "arch" / "cyclone_base.arch.json"))
     p = m.program("b", provenance="off")
     p.fill("L0")

@@ -82,7 +82,7 @@ def test_r4d_still_emits_under_r4s_name():
     from make_rule_figs import init, move, prog, wired_ring
 
     arch = wired_ring(switch_per_site=False)
-    rep = verify(prog(init({"a": "S1"}), move(("a", "S1", "S2"))), arch,
+    rep = verify(prog(init({"a": "S1", "b": "S3"}), move(("a", "S1", "S2"))), arch,
                  deck_model(), check_metrics=False)
     fired = {v.rule for v in rep.rules.violations}
     assert fired == {"R4"}, f"expected the drivability check to emit as R4, got {fired}"

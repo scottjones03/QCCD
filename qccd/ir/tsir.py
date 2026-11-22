@@ -50,6 +50,11 @@ INSTRUCTION_TYPES = (
     "reset",
     "cool",  # broadcast or per-ion sympathetic/Doppler cooling
     "barrier",  # explicit synchronization; costs nothing
+    # call the decoder on the outcomes of the named ions: their syndrome bits go down the
+    # wire from where they were measured, and the decoder's frame update goes on to the
+    # classical memory.  CLASSICAL -- it moves no ion and costs no machine time, because
+    # the decoder works alongside the ions; only something that reads its answer waits.
+    "decode",
 )
 
 #: What an instruction may CLAIM about how its participants are driven.  R4c.
@@ -69,7 +74,7 @@ INSTRUCTION_TYPES = (
 #: ``"per_direction"``  one drive per direction the device's declared electrode frame
 #:                      makes this cycle require.  Still a broadcast -- channels stay
 #:                      constant in array size -- but on a lab-frame tiling a closed path
-#:                      that turns needs one per direction it turns into (R19).  The
+#:                      that turns needs one per direction it turns into (R19b).  The
 #:                      program does not say how many; the geometry does.
 #: ``"per_site"``       the ANTI-claim: each participant is driven independently.  A
 #:                      `direct`-wired array can do this and a broadcast-wired one cannot,
@@ -414,11 +419,13 @@ def validate_program(prog: TSIR) -> list[str]:
             errors.append(
                 f"{where}: broadcast={instr.broadcast!r} is not a claim this IR knows "
                 f"(have: {', '.join(BROADCASTS)})")
-        if instr.broadcast and instr.type in ("init", "barrier"):
-            # `init` and `barrier` build no CycleView (docs/notes.md 5.5), so R4c would
-            # never run on them and the claim would be a permanent false green.
+        if instr.broadcast and instr.type in ("init", "barrier", "decode"):
+            # These instructions build no CycleView for R4c to inspect.
             errors.append(
                 f"{where}: {instr.type} cannot claim a broadcast; no rule ever runs on it")
+        if instr.type == "decode" and not instr.ions:
+            errors.append(f"{where}: decode names no ions -- it sends the outcomes of ions "
+                          f"measured before it")
         if instr.type == "simd":
             if instr.cls is None:
                 errors.append(f"{where}: simd carries no class (R4 needs one)")

@@ -1,4 +1,4 @@
-"""R19 -- the electrode frame, and the channel count a lab-frame rotation needs.
+"""R19b -- the electrode frame, and the channel count a lab-frame rotation needs.
 
 `control.channels.frame` is the one thing about a conveyor that the expanded graph
 cannot decide and no device could previously say:
@@ -69,7 +69,7 @@ def test_only_the_four_axis_rays_survive_the_anisotropic_lattice():
     `(pos.x * nm_per_unit_x, pos.y * nm_per_unit_y)`, and the shipped technology gives
     those as 225000 and 355000 with a source saying they cannot be the same quantity.
     So lattice -> lab is a POSITIVE DIAGONAL map.  It fixes each axis ray as a label and
-    mangles every other angle, which is the whole reason R19 counts only four things.
+    mangles every other angle, which is the whole reason R19b counts only four things.
     """
     from qccd.phys.tech import load_technology
 
@@ -94,7 +94,7 @@ def test_only_the_four_axis_rays_survive_the_anisotropic_lattice():
 
 
 def test_the_direction_count_is_len_corners_on_every_closed_loop_the_fleet_ships():
-    """C3 -- the quantity R19 needs is already a device property, cached, and printed by
+    """C3 -- the quantity R19b needs is already a device property, cached, and printed by
     `python -m qccd show`.  Rediscovering it per instruction would put a device fact on
     the program."""
     seen = 0
@@ -113,7 +113,7 @@ def test_the_direction_count_is_len_corners_on_every_closed_loop_the_fleet_ships
 
 def test_a_closed_rigid_shift_always_needs_at_least_three_directions():
     """C4 -- displacements telescope to zero, so this is a THEOREM, not a check.  It is
-    why R19 is conditioned on `frame` and on a declared shift class rather than fired on
+    why R19b is conditioned on `frame` and on a declared shift class rather than fired on
     every rotation of every closed loop."""
     for path in ARCH_FILES:
         dev = load(path).device
@@ -141,16 +141,16 @@ def test_r19_fires_on_the_flagship_when_it_declares_the_lab_frame():
     assert "one per corner" not in msg
     assert "the path has 4 corner(s)" in msg
     assert "can drive 1 independent group(s)" in msg
-    assert all(e.rule == "R19" and e.instr_id == -1 for e in errs)
+    assert all(e.rule == "R19b" and e.instr_id == -1 for e in errs)
 
 
 def test_r19_reaches_verify_and_architecture_violations():
     arch = _reframe(_doc(), "lab")
-    assert [v.rule for v in architecture_violations(arch)] == ["R19", "R19"]
+    assert [v.rule for v in architecture_violations(arch)] == ["R19b", "R19b"]
     rep = verify(rotate(arch, 1), arch, corrected_model())
-    assert "R19" in rep.rules.failed()
-    assert "R19" in rep.rules.checked and "R19" not in rep.rules.skipped
-    assert rep.rules.by_rule()["R19"] == 2
+    assert "R19b" in rep.rules.failed()
+    assert "R19b" in rep.rules.checked and "R19b" not in rep.rules.skipped
+    assert rep.rules.by_rule()["R19b"] == 2
     assert r19_scope(arch) is None
 
 
@@ -165,7 +165,7 @@ def test_r4d_reads_the_same_cycle_in_the_same_frame():
     assert verify(rotate(ok, 1), ok, model).rules.ok()
     rep = verify(rotate(bad, 1), bad, model)
     assert rep.rules.by_rule()["R4"] == 32       # r4_drivable, one per broadcast channel
-    assert rep.rules.by_rule()["R19"] == 2
+    assert rep.rules.by_rule()["R19b"] == 2
 
 
 # --------------------------------------------------------------------- it does not
@@ -189,7 +189,7 @@ def _direction_groups(dev, *steps):
 def test_four_groups_drive_one_rotation_direction_and_not_the_other():
     """The smallest edit is NOT four groups.  Four -- sizes 71/71/1/1 -- drive `+1` with
     drivable() clean, and drive `-1` nowhere, because the corner sites change groups
-    when the belt reverses.  ring144_24v declares BOTH directions, so R19 still fires."""
+    when the belt reverses.  ring144_24v declares BOTH directions, so R19b still fires."""
     dev = load(RING).device
     arch = _reframe(_doc(), "lab", explicit=_direction_groups(dev, +1))
     plane = arch.control_plane
@@ -245,7 +245,7 @@ def test_an_unknown_frame_is_refused_when_the_plane_is_built():
 
 def test_every_shipped_device_reads_the_path_frame():
     """The regression that makes this edit safe: every shipped plane reads "path" and
-    R19 is silent on the whole fleet.
+    R19b is silent on the whole fleet.
 
     Eight of the nine get it by DEFAULT (the key is absent).  `h2_racetrack` is the one
     that says it out loud, because it is the device whose cited source makes the claim:
@@ -262,7 +262,7 @@ def test_every_shipped_device_reads_the_path_frame():
             assert ch["frame"] == "path"
         assert arch.control_plane.frame == "path", path.name
         assert r19_lab_frame_channels(arch) == [], path.name
-        # and it is SKIPPED with a reason, never reported as passed: "R19 passed" must
+        # and it is SKIPPED with a reason, never reported as passed: "R19b passed" must
         # not be able to mean "this device is not lab-frame"
         assert r19_scope(arch) is not None, path.name
     assert declared == ["h2_racetrack"], declared
@@ -271,9 +271,9 @@ def test_every_shipped_device_reads_the_path_frame():
 def test_r19_is_skipped_with_a_reason_and_never_silently_passed():
     arch = load(RING)
     rep = verify(rotate(arch, 1), arch, corrected_model())
-    assert "R19" in rep.rules.skipped and "R19" not in rep.rules.checked
-    assert "frame='path'" in rep.rules.skipped["R19"]
-    assert "R19" not in rep.rules.passed()
+    assert "R19b" in rep.rules.skipped and "R19b" not in rep.rules.checked
+    assert "frame='path'" in rep.rules.skipped["R19b"]
+    assert "R19b" not in rep.rules.passed()
 
     # the two undeclared-channel devices get the other reason
     chain = load(ROOT / "arch" / "chain.arch.json")
@@ -319,7 +319,7 @@ def test_omitting_frame_round_trips_as_the_default_and_not_as_a_new_key():
 def test_the_new_field_is_in_the_consumer_table_with_a_reader():
     """`export_consumers` is what the browser palette is generated from; a field missing
     from it is invisible to the editor, and one with `reader: None` is greyed as inert.
-    R19 reads this one."""
+    R19b reads this one."""
     from qccd.arch.schema import export_consumers
 
     row = [f for f in export_consumers()["fields"]
@@ -330,5 +330,5 @@ def test_the_new_field_is_in_the_consumer_table_with_a_reader():
 
 
 def test_r19_has_a_statement_and_a_source():
-    assert RULE_STATEMENTS["R19"] and RULE_SOURCES["R19"]
-    assert "2305.03828" in RULE_SOURCES["R19"]
+    assert RULE_STATEMENTS["R19b"] and RULE_SOURCES["R19b"]
+    assert "2305.03828" in RULE_SOURCES["R19b"]

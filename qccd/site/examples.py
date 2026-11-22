@@ -325,9 +325,9 @@ RULES: list[dict] = [
               "why": "the programme claims 3 steps and cost 2; the replay finds 4 and 3."},
      "pass": {"program": _cold_gate() + [rec("claim", total_steps=4, total_cost=3)],
               "why": "the true totals."}},
-    {"id": "R10", "checks": "the compiled programme implements the input circuit: every circuit operation realised once, in order per qubit, with both ions of each two-qubit gate together.",
+    {"id": "R10", "checks": "the compiled programme implements the input circuit: every gate of the circuit placed once, in order per qubit, with both ions of each two-qubit gate together, and the emitted pulses composing to the circuit's unitary.",
      "device": CHAIN, "model": "corrected",
-     "note": "The page's verifier skips R10: it needs the circuit and a symbolic permutation with Pauli-frame tracking. On the leaderboard R10 is judged by the proved Lean checker on the compiler's certificate, which is what the entries' badges report.",
+     "note": "The page's verifier skips R10: it needs the circuit and a symbolic permutation with Pauli-frame tracking. On the leaderboard R10 is judged in two halves: the proved Lean checker on the compiler's certificate (where and when each gate's ions meet, once and in order), and the emitted pulses composed and compared with the circuit (which gate fires; computed, not proved). An entry's badge says R10 passed only when both agree.",
      "pass": {"program": _chain_gate(), "why": "a gate with no circuit to check it against: skipped, with the reason.", "expect": "skipped"}},
     {"id": "R11", "checks": "shuttling along a loop is unidirectional within a cycle, and every junction degree the device has can be priced.",
      "device": RACE,
@@ -348,6 +348,7 @@ RULES: list[dict] = [
      "pass": {"program": [rec("init", {f"d{i}": "C0" for i in range(15)}), rec("cool"), rec("gate", "CX", [["d0", "d1"]])],
               "why": "fifteen."}},
     {"id": "R14", "checks": "an ion splits out of a trap only from its edge; leaving a chain of more than two needs an accounted gate_swap.",
+     "note": "The verifier does not track the order of the ions inside a chain: <code>p.init</code> puts ions in a site as a set, with no first or last. So R14 is conservative. A split from a chain of more than two ions is refused unless the instruction carries an accounted <code>gate_swap</code> (the 3 CX that bring the ion to the edge), even when that ion may already have been at an edge; from a chain of one or two, every ion is at an edge and nothing is charged. The language has no statement that accounts a swap today (it is an IR annotation), so a hand-written programme satisfies R14 by splitting only from chains of at most two.",
      "device": RING_LOAD,
      "fail": {"program": [rec("init", {"d0": "A0", "d1": "A0", "d2": "A0"}), rec("move", "d0", "A0", "S0", cls="dock")],
               "why": "d0 splits from a chain of three with no swap accounted."},
@@ -403,6 +404,13 @@ RULES: list[dict] = [
               "why": "d0 walks north through J0_1 while d1 walks east then north through J1_1: two motions, so two waveforms, in one cycle."},
      "pass": {"program": [rec("init", {"d0": "T0_0v", "d1": "T1_0v"}), rec("simd", "shuttle", [["d0", "T0_0v", "T0_1v", ["T0_0v.b", "T0_1v.a"]], ["d1", "T1_0v", "T1_1v", ["T1_0v.b", "T1_1v.a"]]])],
               "why": "both walk north through their own T-junction: one motion, one waveform."}},
+    {"id": "R23", "checks": "a junction is crossed, not rested on: no ion ends a cycle on a node where three or more rails meet while the traps off the junctions have room for every ion.",
+     "note": "R2 says how many ions a junction holds at an instant; R23 says none of them may stay. A site counts as a junction when three or more rails meet at it (R18), whatever it was declared as. Two cases are not a violation, and the verifier says which applies: a slot of a loop the programme rotates, because a conveyor carries its ions through every slot, and a device whose traps off the junctions cannot hold the programme's ions.",
+     "device": RING,
+     "fail": {"program": [rec("init", {"d0": "S1"}), rec("move", "d0", "S1", "S0")],
+              "why": "d0 stops on S0, where the loop and the spur to A0 meet, with five empty traps around it."},
+     "pass": {"program": [rec("init", {"d0": "S1"}), rec("simd", "shuttle", [["d0", "S1", "A0", ["E0", "V0"]]])],
+              "why": "the same ion crosses S0 in one move and comes to rest in the dock A0."}},
 ]
 
 
@@ -484,7 +492,22 @@ def build_example(ex: dict, m: Machine, model_name: str, page_path, *, kicker: s
     model = deck_model() if model_name == "deck" else corrected_model()
     m.render(prog, page_path, model=model, kicker=kicker, headline=headline, lede=lede, open_pane="R")
     return {"text": text, "ir": ir, "why": ex.get("why", ""), "expect": ex.get("expect"),
-            "tag": ex.get("tag"), "verdict": judge(m, prog, model_name, focus, check_metrics)}
+            "tag": ex.get("tag"), "verdict": judge(m, prog, model_name, focus, check_metrics),
+            "rules": judge_by_rules(m, prog, model, focus, check_metrics)}
+
+
+def judge_by_rules(m: Machine, prog, model, focus: str | None, check_metrics: bool) -> dict:
+    """The example judged by the standard rule set, rule by rule: what the Rules page prints."""
+    from ..ruleset import check, load
+    from ..ruleset.programme import programme_execution
+    rep = check(load("standard"), programme_execution(prog, m.arch, model, check_metrics=check_metrics))
+    res = {r.id: r for r in rep.results}
+    out: dict = {"fails": [r.id for r in rep.results if r.verdict == "fails"]}
+    f = res.get(focus) if focus else None
+    if f is not None:
+        out["focus"] = {"id": f.id, "verdict": f.verdict, "count": f.count,
+                        "examples": f.examples[:3], "reason": f.reason}
+    return out
 
 
 def rule_meta(rule: str) -> dict:

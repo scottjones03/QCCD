@@ -265,6 +265,34 @@ try {
   step('the box is coloured', /^rgb\(/.test(colour) && colour !== 'rgba(0, 0, 0, 0)' && colour !== 'rgb(255, 255, 255)', { colour });
   await shot('02_posted');
 
+  // ANOTHER `.qc-box` ON THE PAGE.  The studio's QEC-cycle panel styles a class of that name
+  // (fixed, its own scroller); with it on the page every note became a scroller and its
+  // sticky header slid 44 px down, over the first lines of the note (thread 34).  Plant that
+  // panel's rules and the header must still be the top of the box.
+  const headOff = await evaluate(`(function(){
+    var s = document.createElement('style'); s.id = 'foreign-qc-box';
+    s.textContent = '.qc-box{position:fixed;z-index:60;width:452px;max-height:76vh;overflow:auto;padding:10px 12px 12px}' +
+                    '.qc-box .qc-head{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 6px}';
+    document.body.appendChild(s); window.QCCOMMENTS.place();
+    var b = document.querySelector('.qc-box[data-id]'), h = b.querySelector('.qc-head');
+    var off = h.getBoundingClientRect().top - b.getBoundingClientRect().top, ov = getComputedStyle(b).overflowY;
+    s.remove(); window.QCCOMMENTS.place(); return { off: off, overflow: ov }; })()`);
+  step("another stylesheet's .qc-box leaves the note's header at its top", headOff.off <= 2 && headOff.overflow !== 'auto', headOff);
+
+  // HIDE COMMENTS, in the bar: one press takes every note off, and it stays off
+  step('the bar has a Hide comments button, in the window', await evaluate(`(function(){ var b = document.getElementById('qc-hide'); if(!b) return false;
+    var r = b.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth && b.getAttribute('aria-label') === 'Hide comments'; })()`));
+  await evaluate("document.getElementById('qc-hide').click()");
+  await until("document.getElementById('qc-layer').hidden === true", 'the layer hidden');
+  step('hidden: no pin is drawn, and the button offers them back', await evaluate(`[].every.call(document.querySelectorAll('.qc-pin'), function(p){ return p.getBoundingClientRect().width === 0; })
+    && document.getElementById('qc-hide').getAttribute('aria-label') === 'Show comments'`));
+  await open(url);
+  await until("!!document.getElementById('qc-hide')", 'the button after a reload');
+  step('hidden after a reload too', await evaluate("document.getElementById('qc-layer').hidden === true && document.getElementById('qc-hide').getAttribute('aria-label') === 'Show comments'"));
+  await evaluate("document.getElementById('qc-hide').click()");
+  await until("document.getElementById('qc-layer').hidden === false && document.querySelectorAll('.qc-pin[data-id]').length === 1", 'the layer shown again');
+  step('shown again with one press', (await rectOf('.qc-pin[data-id]')).w > 0);
+
   // scrolling: the pin moves with the page (it is in the document, not fixed to the viewport)
   const canScroll = await evaluate('document.documentElement.scrollHeight > window.innerHeight + 100');
   if (canScroll) {
@@ -371,6 +399,67 @@ try {
   step('the menu puts every note back on its spot',
        near(p4.l, p0.l, 4) && near(p4.t, p0.t, 4) && (await state()).threads[0].movedPin === null, { back: p4, was: p0 });
 
+  // A LONG THREAD ON A SHORT SCREEN, read on down the page.  The note's top goes above the
+  // window while the rest of it still covers the text: the header, with the controls that
+  // get it out of the way, has to stay under the site bar where a mouse can reach it.  And
+  // once the whole note has gone by it is gone -- it does not follow the reader down.
+  const tid = (await state()).threads[0].id;
+  await evaluate(`(async function(){
+    for(var i = 0; i < 8; i++) await fetch('/api/threads/${tid}/comments', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Reply ' + i + ': a longer answer, so that the thread fills its box.' }) });
+    window.QCCOMMENTS.reload(); })()`);
+  await until("document.querySelectorAll('.qc-box[data-id] .qc-msg').length === 9", 'the long thread');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 600, deviceScaleFactor: 1, mobile: false });
+  const scrollTo = async (y) => {
+    await evaluate(`window.scrollTo({ top: ${y}, behavior: 'instant' })`);
+    await new Promise(r => setTimeout(r, 250)); await evaluate('window.QCCOMMENTS.place()');
+    return evaluate('window.scrollY');
+  };
+  await scrollTo(0);
+  const FOLD = '.qc-box[data-id] [id^=qc-fold-]';
+  const navB = await evaluate("(function(){ var n = document.getElementById('sitenav'); return n ? n.getBoundingClientRect().bottom : 0; })()");
+  const lb0 = await rectOf('.qc-box[data-id]');
+  const vh = await evaluate('window.innerHeight');
+  // every control of the header: on screen, below the bar, and the thing a click there lands on
+  const reach = () => evaluate(`(function(){ var out = [], bar = ${navB};
+    document.querySelectorAll('.qc-box[data-id] .qc-head button').forEach(function(b){
+      var r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      out.push({ id: b.id || b.className, t: r.top, b: r.bottom, l: r.left, r: r.right,
+                 ok: r.top >= bar - 0.5 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= document.documentElement.clientWidth && hit === b,
+                 hit: hit ? (hit.id || hit.className || hit.tagName) : null });
+    });
+    return out; })()`);
+  // half the note above the top of the window, half still over the text
+  const y1 = Math.round(lb0.t + lb0.h / 2);
+  const at1 = await scrollTo(y1);
+  const lb1 = await rectOf('.qc-box[data-id]'), ctl1 = await reach();
+  step('long note scrolled half off the top: part of it still covers the page',
+       near(at1, y1, 1) && lb0.h > 300 && lb1.b > navB + 60 && lb1.b < vh, { box0: lb0, box: lb1, bar: navB, scrolled: at1 });
+  step('long note scrolled half off the top: its header controls are still in reach',
+       ctl1.length >= 2 && ctl1.every(c => c.ok), { controls: ctl1, box: lb1, bar: navB });
+  await shot('05c_long_scrolled');
+  // a real click, and only where the control is what it would land on: under the bar the
+  // same click follows a link of the bar and takes the story off the page
+  const fr = await rectOf(FOLD), onFold = ctl1.some(c => /^qc-fold-/.test(c.id) && c.ok);
+  if (onFold) { await click(fr.l + fr.w / 2, fr.t + fr.h / 2); await new Promise(r => setTimeout(r, 150)); }
+  const folded1 = onFold && (await shown()) === false && (await state()).threads[0].folded === true;
+  step('long note scrolled half off the top: a click on the minimise control there folds it', folded1, { at: fr, clicked: onFold });
+  // open again (the pin is with its words, above the window) and read on, well past the note
+  if (folded1) await evaluate("document.querySelector('.qc-pin[data-id]').click()");
+  await until("document.querySelector('.qc-box[data-id]').getBoundingClientRect().height > 0", 'the long note open again');
+  const y2 = Math.round(lb0.b + 200);
+  const at2 = await scrollTo(y2);
+  const lb2 = await rectOf('.qc-box[data-id]'), hd2 = await rectOf('.qc-box[data-id] .qc-head');
+  step('scrolled well past the note: it went with its paragraph, it is not stuck on the screen',
+       near(at2, y2, 1) && lb2.b <= navB && hd2.b <= navB, { box: lb2, head: hd2, scrolled: at2 });
+  // back at the top it is as it was: the header on top of the box, the box beside its pin
+  await scrollTo(0);
+  const lb3 = await rectOf('.qc-box[data-id]'), hd3 = await rectOf('.qc-box[data-id] .qc-head');
+  step('back at the top the note is where it was, header on top',
+       near(lb3.t, lb0.t) && near(lb3.l, lb0.l) && near(hd3.t, lb3.t, 2), { box: lb3, head: hd3, was: lb0 });
+  await send('Emulation.clearDeviceMetricsOverride');
+  await new Promise(r => setTimeout(r, 200)); await evaluate('window.QCCOMMENTS.place()');
+
   // sign out: everything disappears
   await signOut();
   step('signed out: no pins, no boxes', !(await evaluate("document.querySelectorAll('.qc-pin, .qc-box').length")) && (await state()).me === null);
@@ -384,10 +473,12 @@ try {
   await evaluate("document.querySelector('.qc-box[data-id] .qc-resolve').click()");
   await until("document.querySelectorAll('.qc-pin.qc-done').length === 1", 'the pin marked addressed');
   const doneNote = await evaluate("(document.querySelector('.qc-done-note') || {}).textContent || ''");
-  const doneCount = await evaluate("(document.getElementById('qc-count') || {}).textContent || ''");
+  // the count shortens itself when the bar is full, so read both of its labels
+  const doneCount = await evaluate("(function(){ var c = document.getElementById('qc-count'); return c ? [c.textContent, c.getAttribute('data-long')] : []; })()");
   const doneState = await state();
   step('admin: marked the note addressed; it is still there, attributed, and counted',
-       doneNote.includes('Addressed by ' + ADMIN.name) && doneCount === '0 open · 1 addressed'
+       doneNote.includes('Addressed by ' + ADMIN.name) && doneCount[1] === '0 open · 1 addressed'
+       && (doneCount[0] === doneCount[1] || doneCount[0] === '0 open')
        && doneState.threads.length === 1 && !!doneState.threads[0].resolved,
        { note: doneNote, count: doneCount });
   await shot('05b_addressed');

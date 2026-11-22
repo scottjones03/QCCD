@@ -92,7 +92,7 @@ def _arch(name: str, geometry: dict, zones=None, heating=0.0, **control) -> Arch
     })
 
 
-def ring(zone: str = "gatezone", verticals: int = 2) -> Architecture:
+def ring(zone: str = "gatezone", verticals: int = 2, *, model: str = "simd_classes") -> Architecture:
     """8 rail slots S0..S7 in one closed loop, plus `verticals` dock spurs.
 
     Docks sit at S0 and S4 and are degree 3 -- a rail node with a spur hanging off it is
@@ -101,16 +101,16 @@ def ring(zone: str = "gatezone", verticals: int = 2) -> Architecture:
     return _arch(f"ring8_{verticals}v_{zone}", {
         "generator": "ring",
         "params": {"width": 4, "height": 2, "verticals": verticals,
-                   "site_zone": zone, "ancilla_zone": "gatezone"}})
+                   "site_zone": zone, "ancilla_zone": "gatezone"}}, model=model)
 
 
-def grid() -> Architecture:
+def grid(*, model: str = "simd_classes") -> Architecture:
     """A 3x3 lattice: a trap in the middle of every wire, junctions where wires meet.
 
     Junctions here are `kind="junction"` with capacity 0, and the device has NO loops --
     which is what makes it the right stage for R2's degree-4 clause.
     """
-    return _arch("grid3x3", {"generator": "grid", "params": {"a": 3, "b": 3}})
+    return _arch("grid3x3", {"generator": "grid", "params": {"a": 3, "b": 3}}, model=model)
 
 
 def chain(n: int = 5, zone: str = "gatezone") -> Architecture:
@@ -123,7 +123,7 @@ def two_traps(seg_capacity: int = 1, zone: str = "gatezone") -> Architecture:
     """Two traps and one segment, whose capacity is the point.
 
     At capacity 1 an exchange is two ions on one segment and R3 rejects it; at capacity 2
-    R3 is satisfied and only R5 stands between the schedule and two ions passing through
+    R3 is satisfied. Direct control lets R5 independently judge whether the ions can pass
     each other inside a 1D channel.
 
     It is also the smallest stage with **no loop and no junction**, which is what lets a
@@ -137,7 +137,7 @@ def two_traps(seg_capacity: int = 1, zone: str = "gatezone") -> Architecture:
                   {"id": "T1", "kind": "site", "pos": [2, 0], "capacity": cap,
                    "zone_type": zone}],
         "segments": [{"id": "E0", "ends": ["T0", "T1"], "length": 1,
-                      "capacity": seg_capacity}]})
+                      "capacity": seg_capacity}]}, model="direct")
 
 
 def wired_ring(switch_per_site: bool = True) -> Architecture:

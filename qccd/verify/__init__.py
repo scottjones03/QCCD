@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 from ..arch import Architecture
 from ..cost.models import CostModel
@@ -20,6 +20,7 @@ from .rules import (
     architecture_violations,
     r19_scope,
     r4c_unjudged,
+    geometry_violations,
     concurrency_violations,
     CycleView,
     ResolvedMove,
@@ -42,6 +43,7 @@ __all__ = [
     "Violation",
     "architecture_violations",
     "concurrency_violations",
+    "geometry_violations",
     "replay",
     "rule_statements",
     "verify",
@@ -58,7 +60,7 @@ UNCHECKABLE: Mapping[str, str] = {
 }
 
 #: Rules checked outside the per-cycle loop, so `only_rules` may legitimately name them.
-PROGRAM_RULES = ("R9", "R7c", "R18", "R19")
+PROGRAM_RULES = ("R9", "R7c", "R18", "R19", "R19b", "R20", "R21")
 
 PARTIAL: Mapping[str, str] = {
     "R15": (
@@ -236,6 +238,7 @@ def verify(
     check_metrics: bool = True,
     keep_cycles: bool = True,
     rule_config: Mapping[str, object] | None = None,
+    on_cycle: Callable[[CycleView], None] | None = None,
 ) -> VerificationReport:
     """Replay, rule-check, and check the program's claims.  The one entry point.
 
@@ -244,10 +247,14 @@ def verify(
     without it here a budget sweep changes the schedule and is then judged against the
     architecture's original budget: every point but the default reads as an R7 failure,
     and the sweep reports nothing about the trade-off it exists to measure.
+
+    `on_cycle` is passed to `replay`: a consumer of the per-cycle view (the LER
+    extraction in `qccd.qec`) reads the same replay the verdict comes from, instead of
+    running a second one that could disagree with it.
     """
     res = replay(
         prog, arch, model, check_rules=True, only_rules=only_rules,
-        keep_cycles=keep_cycles, rule_config=rule_config
+        keep_cycles=keep_cycles, rule_config=rule_config, on_cycle=on_cycle
     )
     rules = res.rules
     # only rules that HAVE an implementation and were actually run may be marked
@@ -256,17 +263,22 @@ def verify(
     rules.checked |= requested & set(CYCLE_RULES)
     for unknown in sorted(requested - set(CYCLE_RULES) - set(PROGRAM_RULES)):
         rules.skipped[unknown] = "no per-cycle check is implemented for this rule"
-    if only_rules is None or {"R11", "R19"} & set(only_rules):
-        rules.extend(architecture_violations(arch))
-        # R19 is `checked` only where it CAN fail -- a lab-frame tiling with a declared
-        # rigid shift of a closed path.  Everywhere else it reports `skipped` with the
-        # reason, because "R19 passed" must never be able to mean "this device is not
-        # lab-frame".
+    if only_rules is None or {"R11", "R19b"} & requested:
+        rules.extend(v for v in architecture_violations(arch)
+                     if only_rules is None or v.rule in requested)
+    if only_rules is None or "R19b" in requested:
         why = r19_scope(arch)
         if why:
-            rules.skipped["R19"] = why
+            rules.skipped["R19b"] = why
         else:
-            rules.checked.add("R19")
+            rules.checked.add("R19b")
+    # The geometry rules read the document alone, so they run whenever any of them is asked.
+    # They were written (2026-09-14) and judged by the Studio and the boards, but never called
+    # from here, so the grader passed a device whose rails meet at 23.6 degrees (#21).
+    geometry = {"R19", "R20", "R21"} if only_rules is None else {"R19", "R20", "R21"} & set(only_rules)
+    if geometry:
+        rules.extend([v for v in geometry_violations(arch) if v.rule in geometry])
+        rules.checked |= geometry
     if only_rules is None or "R4" in only_rules:
         rules.extend(concurrency_violations(arch, prog))
     if "R4c" in rules.checked:

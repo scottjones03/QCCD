@@ -24,6 +24,7 @@ from make_rule_figs import (ROOT, Case, Fig, chain, chart, grid, init, lab_ring,
 
 R = ring()                       # 8 rail slots + 2 dock spurs; S0/S4 are degree 3
 R0 = ring(verticals=0)           # the same ring with no spurs: every node degree 2
+RD = ring(model="direct")        # independent site control without a channel map
 RQ = ring(zone="quiet")          # rail slots that cannot gate; ancillas that can
 RW = wired_ring()                # ...with its control channels declared
 RL = lab_ring()                  # ...tiled on the CHIP AXES, one group per direction
@@ -36,6 +37,7 @@ WW = two_traps(1, "wide")        # capacity-4 traps, no loop, no junction
 C = chain(5)
 CR = chain(5, zone="register")   # capacity 32: a stationary register
 G = grid()                       # 3x3 lattice: degree-4 junctions, NO loops
+GD = grid(model="direct")
 
 GATE = dict(type="gate", gate="MS")
 
@@ -160,14 +162,14 @@ def terminology() -> list[Fig]:
                 "channel drives every site wired to it. Participation is VARIADIC - each "
                 "site may join or be held out by its switch. So 'every ion moves' and "
                 "'one ion moves' are the same single class, and both are one cycle.",
-            cases=[Case(R, prog(init({f"d{i}": f"S{i}" for i in range(8)}),
+            cases=[Case(R0, prog(init({f"d{i}": f"S{i}" for i in range(8)}),
                                 Instruction(type="simd", id=1, cls="rotate_cw",
                                             mode="inter",
                                             template={"kind": "loop_shift", "loop": "L0",
                                                       "delta": 1})),
                         "one class, every site joins", (),
                         note="rigid rotation: 8 ions, 1 instruction, 1 class"),
-                   Case(R, prog(init({f"d{i}": f"S{i}" for i in range(8)}),
+                   Case(R0, prog(init({f"d{i}": f"S{i}" for i in range(8)}),
                                 move(("d1", "S1", "S2"), cls="rotate_cw")),
                         "the same class, one site joins", (),
                         note="the other 7 switches stay open; the waveform is identical")]),
@@ -246,13 +248,15 @@ def rules() -> list[Fig]:
                 "single-ion manoeuvre: the electrode configuration realises ONE "
                 "in-direction-to-out-direction map per cycle, so two ions have no common "
                 "controlled trajectory.",
-            cases=[Case(R, prog(init({"d0": "S1"}), move(("d0", "S1", "S0"))),
-                        "LEGAL  one ion crosses S0", (), highlight=("S0",)),
-                   Case(R, prog(init({"d0": "S1", "d1": "A0"}),
-                                move(("d0", "S1", "S0"), ("d1", "A0", "S0"))),
-                        "VIOLATION  two arrive from two segments", ("R2",),
-                        highlight=("S0",),
-                        note="R3 is silent: E0 and V0 each carry exactly 1 of their 1")]),
+            cases=[Case(GD, prog(init({"d0": "T0_1h", "d1": "T1_0v"}),
+                                 move(("d0", "T0_1h", "T1_1h", ("T0_1h.b", "T1_1h.a")))),
+                        "LEGAL  one ion crosses J1_1", (), highlight=("J1_1",)),
+                   Case(GD, prog(init({"d0": "T0_1h", "d1": "T1_0v"}),
+                                 move(("d0", "T0_1h", "T1_1h", ("T0_1h.b", "T1_1h.a")),
+                                      ("d1", "T1_0v", "T1_1v", ("T1_0v.b", "T1_1v.a")))),
+                        "VIOLATION  two ions cross the same junction", ("R2",),
+                        highlight=("J1_1",),
+                        note="The ions use separate rails and arrive at separate sites")]),
 
         # ------------------------------------------------------------------ R3
         Fig(key="R3_segment_capacity",
@@ -335,10 +339,8 @@ def rules() -> list[Fig]:
                         "LEGAL  both follow the same waveform", ()),
                    Case(RW, prog(init({"a": "S1", "b": "S5"}),
                                  move(("a", "S1", "S2"), ("b", "S5", "S4"))),
-                        "VIOLATION  one waveform, two demands", ("R4", "R11"),
-                        note="Two things to notice. R11 fires too - on a WIRED device the "
-                             "two overlap, and R11 is the only check when no channels are "
-                             "declared. And the label reads [R4], not [R4d]: the "
+                        "VIOLATION  one waveform, two demands", ("R4", "R11", "R22"),
+                        note="R11 and R22 also fire. The label reads [R4]: the "
                              "drivability check emits under R4's name while being "
                              "registered as R4d, so R4d lands in `passed` on this very "
                              "cycle (docs/notes.md 5.1)")]),
@@ -348,14 +350,14 @@ def rules() -> list[Fig]:
             sub="The SAME one-ion move, on the same eight slots, with the same three "
                 "broadcast channels. The only difference is whether a site can be held "
                 "out of the waveform its channel carries. Without that switch a channel "
-                "is all-or-nothing, so moving one ion means moving ten - and the WISE "
+                "is all-or-nothing across occupied sites. The WISE "
                 "trade (deck p.19: two switch elements per electrode) is exactly what "
                 "buys the difference.",
             cases=[Case(wired_ring(switch_per_site=True),
-                        prog(init({"a": "S1"}), move(("a", "S1", "S2"))),
+                        prog(init({"a": "S1", "b": "S3"}), move(("a", "S1", "S2"))),
                         "LEGAL  switch_per_site: true", ()),
                    Case(wired_ring(switch_per_site=False),
-                        prog(init({"a": "S1"}), move(("a", "S1", "S2"))),
+                        prog(init({"a": "S1", "b": "S3"}), move(("a", "S1", "S2"))),
                         "VIOLATION  switch_per_site: false", ("R4",),
                         note="R11 is silent - one ion, one direction. This is the one "
                              "cycle in the whole set that R4d rejects and every other "
@@ -384,7 +386,7 @@ def rules() -> list[Fig]:
                         "VIOLATION  frame='lab', but the program claims one drive",
                         ("R4c",),
                         note="R4d is silent - every channel is uniform, the wiring CAN "
-                             "produce this cycle. R19 is silent - four groups for four "
+                             "produce this cycle. R19b is silent - four groups for four "
                              "directions. The only thing wrong is what the program said "
                              "about itself")]),
 
@@ -417,9 +419,9 @@ def rules() -> list[Fig]:
                              "declares broadcastable=true, scope='global' (R7c)")]),
 
 
-        # ----------------------------------------------------------------- R19
+        # ----------------------------------------------------------------- R19b
         Fig(key="R19_electrode_frame", static=True,
-            head="R19 - a lab-frame tiling needs one channel group per direction it turns",
+            head="R19b - a lab-frame tiling needs one channel group per direction it turns",
             sub="An ARCHITECTURE rule, like R11(b): it has no program variable, and it "
                 "fires with no program at all. Both panels are the same eight slots "
                 "declaring frame='lab'. The left one cuts its channel map from "
@@ -437,17 +439,17 @@ def rules() -> list[Fig]:
                              "WISE's O(1) DAC claim survives the lab frame intact"),
                    Case(RLB, prog(init({f"i{i}": f"S{i}" for i in range(8)}),
                                   rotate(broadcast="per_direction")),
-                        "VIOLATION  grouping='broadcast'", ("R19", "R4"),
-                        note="R4d fires too, and the pair is the point: R19 is an "
+                        "VIOLATION  grouping='broadcast'", ("R19b", "R4"),
+                        note="R4d fires too, and the pair is the point: R19b is an "
                              "ARCHITECTURE verdict - this device cannot rotate, no "
                              "program needed - while R4d is a CYCLE verdict exhibiting a "
                              "rotation that proves it. (The label reads R4, not R4d: "
                              "docs/notes.md 5.1.) Every shipped device is wired this way, "
-                             "which is why R19 defaults to frame='path' and reports a "
+                             "which is why R19b defaults to frame='path' and reports a "
                              "SKIP REASON rather than a pass")]),
 
         Fig(key="R19b_both_directions", static=True,
-            head="R19 - and turning the loop BOTH ways needs the common refinement",
+            head="R19b - and turning the loop BOTH ways needs the common refinement",
             sub="The consequence that is not obvious. A +1 shift and a -1 shift do not "
                 "partition the sites the same way: they are offset by one at the corners, "
                 "so the site that goes +y under +1 is not the site that goes -y under -1. "
@@ -462,8 +464,8 @@ def rules() -> list[Fig]:
                              "are enough for one direction of travel"),
                    Case(RL2, prog(init({f"i{i}": f"S{i}" for i in range(8)}),
                                   rotate(broadcast="per_direction")),
-                        "VIOLATION  the same map, rotate_ccw restored", ("R19",),
-                        note="R19 judges the DECLARED classes, not the program: this "
+                        "VIOLATION  the same map, rotate_ccw restored", ("R19b",),
+                        note="R19b judges the DECLARED classes, not the program: this "
                              "fires with no -1 instruction anywhere in the program")]),
 
         # ------------------------------------------------------------------ R5
@@ -471,7 +473,7 @@ def rules() -> list[Fig]:
             head="R5 - two ions may not pass through each other in a 1D channel",
             sub="On every shipped device segment.capacity is 1, so an exchange is two "
                 "ions on one segment and R3 rejects it first - which is why R5 looks "
-                "redundant. Widen the segment to 2 and R3 is satisfied: R5 is then the "
+                "redundant. Use direct control and widen the segment to 2: R5 is then the "
                 "only thing left standing between the schedule and two ions swapping "
                 "along a channel that is order-preserving.",
             cases=[Case(W2, prog(init({"x": "T0", "y": "T1"}), move(("x", "T0", "T1"))),
@@ -608,23 +610,38 @@ def rules() -> list[Fig]:
         # ----------------------------------------------------------------- R11
         Fig(key="R11_unidirectional",
             head="R11 - shuttling is unidirectional per path per cycle",
-            sub="A ring turns one way at a time. This is the only per-cycle check that "
-                "compares ions' displacements TO EACH OTHER - R4d compares sites to the "
-                "channel map, and is silent on a device that declares no channels "
-                "(`chain`, `stationary_chain`), under per-site direct wiring, and when "
-                "two ions leave the SAME site in opposite directions.",
-            cases=[Case(R, prog(init({"a": "S1", "b": "S5"}),
+            sub="R11 compares shuttling directions on a named path, including under "
+                "direct site control. This ring declares no shared channel map.",
+            cases=[Case(RD, prog(init({"a": "S1", "b": "S5"}),
                                 move(("a", "S1", "S2"), ("b", "S5", "S6"))),
                         "LEGAL  both +1 along L0", (),
                         note="the arrows point OPPOSITE WAYS in the lab frame and both "
                              "are +1 along the path - a loop is one conveyor, and the "
                              "bottom row runs right-to-left in slot order"),
-                   Case(R, prog(init({"a": "S1", "b": "S5"}),
+                   Case(RD, prog(init({"a": "S1", "b": "S5"}),
                                 move(("a", "S1", "S2"), ("b", "S5", "S4"))),
                         "VIOLATION  +1 and -1 in one cycle", ("R11",),
                         note="both arrows point the SAME way in the lab frame; along L0 "
                              "they are +1 and -1. This ring declares no control.channels, "
                              "so R4d reports 'not judged' - which is not a pass")]),
+
+        Fig(key="R22_uniform_motion",
+            head="R22 - a broadcast cycle has one motion signature",
+            sub="The waveform advances every participating ion by the same number of slots.",
+            cases=[Case(R0, prog(init({"a": "S1", "b": "S4"}),
+                                 move(("a", "S1", "S2"), ("b", "S4", "S5"))),
+                        "LEGAL  both ions advance one slot", ()),
+                   Case(R0, prog(init({"a": "S1", "b": "S4"}),
+                                 move(("a", "S1", "S2"), ("b", "S4", "S6", ("E4", "E5")))),
+                        "VIOLATION  one ion advances two slots", ("R22",))]),
+
+        Fig(key="R23_junction_rest",
+            head="R23 - a junction is crossed in one move",
+            sub="A junction must be clear at the end of a cycle when the remaining traps hold all ions.",
+            cases=[Case(R, prog(init({"a": "A0"}), move(("a", "A0", "S1", ("V0", "E0")))),
+                        "LEGAL  the ion continues to S1", (), highlight=("S0",)),
+                   Case(R, prog(init({"a": "A0"}), move(("a", "A0", "S0"), cls="undock")),
+                        "VIOLATION  the ion stops at S0", ("R23",), highlight=("S0",))]),
 
         # ----------------------------------------------------------------- R12
         Fig(key="R12_intra_trap_parallelism", static=True,

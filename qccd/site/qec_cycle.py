@@ -55,6 +55,8 @@ section.cycle thead th { color: var(--muted); font-weight: 600; font-size: 12px;
 section.cycle tr.ref td { color: var(--muted); font-style: italic; }
 section.cycle .loop { margin: 14px 0 10px; max-width: 980px; }
 section.cycle .why { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; }
+section.cycle details.why-d { margin: 8px 0 0; font-size: 13px; }
+section.cycle details.why-d summary { cursor: pointer; color: var(--accent, #1f5bb5); }
 """
 
 
@@ -194,16 +196,13 @@ def board_section(tasks: list[dict]) -> str:
     biggest = max(have, key=lambda t: t["round_us"])
     return (
         '<section class="cycle" id="cycle"><h2>The QEC clock cycle</h2>'
-        '<p class="sub">A board ranks the quantum half of a cycle: one syndrome-extraction '
-        'round. A machine has to close the loop as well &mdash; the outcomes cross a wire to '
-        'a decoder, and what it decides either <b>stops in the classical memory</b> as a '
-        'Pauli-frame update, which no ion waits for, or <b>comes back</b> as the guard of a '
-        'classically controlled operation, which one does. Both are drawn here for the '
-        f'slowest board ({html.escape(biggest["title"])}), then tabulated for all of them.</p>'
+        '<p class="sub">A round is half a cycle: the decoder closes the loop. Drawn for the '
+        f'slowest board ({html.escape(biggest["title"])}), tabulated for all.</p>'
         + loop_svg(biggest["round_us"], decoder="lut") +
         '<table><thead><tr><th>board</th><th>a round</th><th>cycles/s</th>'
         f'{head}<th>reaction</th><th>of a cycle</th></tr></thead>'
         f'<tbody>{"".join(rows)}</tbody></table>'
+        '<details class="why-d"><summary>What margin and reaction mean</summary>'
         '<p class="why"><b>Margin</b> is the round time divided by the decoding time: above '
         '1&times; the decoder keeps up and the undecoded backlog never grows; below it, the '
         'backlog grows every round and no amount of buffering fixes it. That is why the '
@@ -219,18 +218,38 @@ def board_section(tasks: list[dict]) -> str:
         '(G10, G11) of every algorithm under '
         '<a href="../gadgets/algorithms/">Logical Algorithm</a>.</p>'
         f'<p class="why">{html.escape(MODES["store"])} &mdash; and, in the other mode, '
-        f'{html.escape(MODES["react"])}</p></section>')
+        f'{html.escape(MODES["react"])}</p></details></section>')
 
 
 def studio_payload() -> dict:
-    """What the studio's QEC-cycle panel needs, so its JS hardcodes no latency."""
-    return {"link": LINK, "decoders": DECODERS, "modes": MODES,
+    """What the studio's QEC-cycle panel needs, so its JS hardcodes no latency.
+
+    `places` carries the decoder, the classical memory and the wire as the gadget library
+    defines them -- title, silhouette and colours -- so the decoder drawn over the studio's
+    device is the same place, in the same shape and the same green, as the decoder in the
+    gadget tool.  Retyping those three colours here is how two pictures of one thing start.
+    """
+    from ..gadget.categories import CATEGORIES
+    places = {k: {"title": CATEGORIES[k]["title"], "shape": CATEGORIES[k]["shape"],
+                  "stroke": CATEGORIES[k]["stroke"], "fill": CATEGORIES[k]["fill"]}
+              for k in ("decoder", "archive", "wire") if k in CATEGORIES}
+    # a wire CARRYING bits right now: lit while a `decode` instruction runs -- the same two
+    # colours the gadget canvas lights its wires with, from the same entry
+    if "wire" in places:
+        for key in ("lit", "glow"):
+            if key in CATEGORIES["wire"]:
+                places["wire"][key] = CATEGORIES["wire"][key]
+    return {"link": LINK, "decoders": DECODERS, "modes": MODES, "places": places,
             "reference": ROUND_REFERENCE, "shown": list(SHOWN_DECODERS)}
 
 
 #: the panel's own styling, injected with it (the studio's CSS variables are in scope)
 STUDIO_CSS = """
 #tools #qcBtn.on { background: var(--navy, #1e2761); color: #fff; border-color: var(--navy, #1e2761); }
+#tools #qcShow { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
+  border: 1px solid var(--line, #d0d5dd); border-radius: 6px; background: var(--panel, #fff);
+  color: var(--ink, #182230); cursor: pointer; user-select: none; white-space: nowrap; }
+#tools #qcShow input { margin: 0; }
 .qc-box { position: fixed; z-index: 60; width: 452px; max-height: 76vh; overflow: auto;
   background: #fff; border: 1px solid var(--line, #d0d5dd); border-radius: 8px;
   box-shadow: 0 10px 28px rgba(16,24,40,.16); padding: 10px 12px 12px;

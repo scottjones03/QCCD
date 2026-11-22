@@ -44,30 +44,37 @@ a check.
 | R11 | checked | unidirectional per loop per cycle; every junction degree is priceable |
 | R12 | checked | ≤ 1 gate per trap per cycle |
 | R13 | checked | ≤ 15 ions in a trap at gate time |
-| R14 | checked | a split from a chain of > 2 needs an accounted `gate_swap` |
+| R14 | checked | a split from a chain of > 2 needs an accounted `gate_swap`; intra-chain order is not tracked (`init` places a set), so the check is conservative: it charges every such split, edge ion or not |
 | R15 | **partial** | quanta composed additively, which R15 says is an *upper bound* |
 | R16 | checked when the model models heating | gate error evaluated from the carried `n̄`, not a constant |
 | R17 | checked when the model models time | anomalous heating accrued per elapsed µs |
 | R18 | by construction | junction cost charged by the degree the expanded graph reports |
-| R19 | checked when the tiling is declared `lab` | a lab-frame device needs one independently driven channel group per axis direction its rigid shift turns in; **all nine shipped devices are `path`, so R19 reports a skip reason on every one of them** |
+| R19 | checked | junctions respect the declared maximum rail degree |
+| R19b | checked when the tiling is declared `lab` | a lab-frame device needs one independently driven channel group per axis direction its rigid shift turns in; **all nine shipped devices are `path`, so R19b reports a skip reason on every one of them** |
+| R20 | checked | rails sharing a node meet at or above the declared minimum angle |
+| R21 | checked | rails are planar and intersect only at shared endpoints |
+| R22 | checked | a transport cycle performs one waveform, with individual sites allowed to opt out |
+| R23 | checked | a junction is crossed, not rested on: no ion ends a cycle on a node where three or more rails meet while the traps off the junctions have room for every ion. Not a violation: a slot of a loop or rail the programme moves as a conveyor, or a device with no such room |
 
-**R4c and R19 in detail.** They are the two halves of the broadcast question, and they sit
+**R23, junctions are crossed (2026-10).** R2 bounds how many ions a junction holds at an instant; it never said an ion may not stay, and a router that read it as a capacity parked ions there. On a hexagon lattice whose corners were declared as sites, a Steane round stopped an ion on a corner 77 times, once for 17 instructions, with empty traps on every side. R23 judges where an ion RESTS: a node where three or more rails meet (R18, whatever the node was declared as) may be crossed inside one move and may not be where a cycle leaves an ion. Two cases are excluded by name. A slot of a loop the programme rotates is part of a conveyor, which carries every ion through every slot, the dock slots of a ring included; so is a slot of a named open path that the programme moves with a shift class (every hop of the cycle along that one path), like the conveyor rails of a transversal-CNOT station, whose sites each have a rung to a gate trap and so meet three rails. And if the traps off the junctions cannot hold the programme's ions (capacity capped at R13's chain limit, as the compiler counts it), some ion must stand on a crossing and the rule does not apply. The general router leaves junction sites out of its trap graph under exactly this test, so a compiled programme passes by construction; each stay is reported once, at the cycle it begins.
+
+**R4c and R19b in detail.** They are the two halves of the broadcast question, and they sit
 in different buckets. R4c is a **program** rule: an instruction may claim
 `broadcast: "one" | "per_direction" | "per_site"`, and the verifier answers the claim from
-the device. R19 is an **architecture** rule, like R11's structural half: it needs no
+the device. R19b is an **architecture** rule, like R11's structural half: it needs no
 program, and it fires on a device that declares a lab-frame electrode tiling without
 enough independently driven channel groups to turn its own loop.
 
 Both are conditional, and both say so rather than passing quietly. `r4c_unjudged` gives the
 per-claim reason a device could not answer (no `control.channels`, no `control.optical`, an
 unrecognised word, or `per_direction`, which states no count and defers to R4d); `r19_scope`
-gives the per-device reason R19 said nothing (no channels declared, `frame='path'`, or no
+gives the per-device reason R19b said nothing (no channels declared, `frame='path'`, or no
 shift class on a closed path). A rule that cannot fail on this input lands in `skipped` with
 that string, never in `passed`.
 
 One number to be careful with: on every closed loop the fleet ships, the count of axis
 directions a rigid shift turns in equals `len(Device.corners(loop))` = 4. They are **not**
-the same quantity — an L-shaped closed loop has 6 corners and 4 directions — so R19's
+the same quantity — an L-shaped closed loop has 6 corners and 4 directions — so R19b's
 message reports both and equates neither.
 
 **R15 in detail.** The true composition is

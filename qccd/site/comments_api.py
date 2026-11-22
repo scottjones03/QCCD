@@ -52,6 +52,24 @@ it imports nothing outside the standard library and needs no install.
     POST   /api/admin/invites  {email, name, note, send}   (admin: invite, mail the link)
     DELETE /api/admin/invites/<id>                 (admin: withdraw an unused invitation)
     POST   /api/admin/users/<id>/access  {allow}   (admin: let an account in, or close it)
+    POST   /api/leaderboard/grant  {purpose, code}  (signed in: a 5-minute grant for the official leaderboard)
+    GET    /api/progress                    -> {"user": {...} | null, "progress": {...} | null}
+    POST   /api/progress  {stars: {A1: 1, B2: 2, ...}}   (signed in: record what the course awarded)
+
+The course keeps a reader's stars per lesson in their browser (localStorage).  A signed-in
+reader's stars are also kept here, so their progress follows the account rather than the
+browser: `progress` has one row per (reader, lesson) with the most stars ever recorded for
+it, when the lesson was first done, and when it last went up.  A record only ever raises a
+count, so a stale browser can never take a star away.  The GET answers 200 when nobody is
+signed in, because the Learn page asks on every visit and a 401 would be a console error.
+
+The official leaderboard (a separate service, /official/) credits each submission to a person.
+A workspace signs in there with a code the person approves on /connect/; this service vouches
+for who approved it with a GRANT: {account id, name, purpose, code, expiry} signed with
+HMAC-SHA256 under QCCD_ACCOUNT_SECRET, which only this service and the official one hold (the
+unit reads it from EnvironmentFile=-/etc/qccd/account.env).  purpose "link" approves one
+sign-in code; "manage" lists or revokes the person's own keys.  Without the secret the route
+answers 503, and nothing else here changes.
 
 Errors are `{"error": "..."}` with the status that names them: 400 malformed, 401 not
 signed in, 403 not allowed (also a cross-site Origin, and a closed account), 404, 409 the
@@ -95,7 +113,14 @@ MIN_PASSWORD = 8
 N_COLOURS = 12
 ATTEMPTS, ATTEMPT_WINDOW = 30, 15 * 60          # sign-in, registration, invite lookups per IP
 DEFAULT_SITE = "https://qccd.academy"
+GRANT_TTL = 300                                  # seconds a leaderboard grant is good for
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+# A1, B8, R9, C4, D4: the course's lesson ids; or a namespaced id, "book:V2.1.ex4" (the book's
+# exercises), which the course's own sync never reads back (it keeps only bare course ids)
+LESSON_RE = re.compile(r"^(?:[A-Z][0-9]{1,2}|[a-z]+:[A-Za-z0-9._-]{1,48})$")
+COURSE_RE = re.compile(r"^[A-Z][0-9]{1,2}$")
+MAX_LESSONS = 100
+MAX_STARS = 3                                    # done, the boundary, the challenge
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -120,12 +145,33 @@ CREATE TABLE IF NOT EXISTS credits(
   id INTEGER PRIMARY KEY, comment_id INTEGER NOT NULL UNIQUE, thread_id INTEGER NOT NULL,
   user_id INTEGER NOT NULL, name TEXT NOT NULL, page TEXT NOT NULL, text TEXT NOT NULL,
   created REAL NOT NULL, removed REAL);
+CREATE TABLE IF NOT EXISTS progress(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, lesson TEXT NOT NULL,
+  stars INTEGER NOT NULL, first_done REAL NOT NULL, updated REAL NOT NULL,
+  PRIMARY KEY(user_id, lesson));
 CREATE INDEX IF NOT EXISTS threads_page ON threads(page);
 CREATE INDEX IF NOT EXISTS credits_user ON credits(user_id);
 CREATE INDEX IF NOT EXISTS comments_thread ON comments(thread_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS invites_token ON invites(token_hash);
 """
+
+
+# ------------------------------------------------------------------------- leaderboard grants
+
+def _b64u(b: bytes) -> str:
+    import base64
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
+
+
+def sign_grant(secret: str, user, purpose: str, code, now: float | None = None) -> str:
+    """What the official service's `verify_grant` (qccd/official/accounts.py) accepts: the payload,
+    base64url, a dot, and its HMAC-SHA256 under the shared secret."""
+    now = time.time() if now is None else now
+    payload = {"v": 1, "aud": "qccd-official", "sub": str(user["id"]), "name": user["name"], "purpose": purpose,
+               "code": code, "iat": now, "exp": now + GRANT_TTL, "jti": secrets.token_hex(8)}
+    body = _b64u(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    return body + "." + _b64u(hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest())
 
 
 # ------------------------------------------------------------------------- passwords
@@ -499,6 +545,37 @@ class Store:
                 c.execute("DELETE FROM threads WHERE id=?", (r["thread_id"],))
             return {"thread": r["thread_id"], "gone": left == 0}
 
+    # -- the course
+    def progress(self, user_id: int) -> dict:
+        """One reader's course: stars per lesson, when each was first done, the last change."""
+        with self.connect() as c:
+            rows = c.execute("SELECT lesson, stars, first_done, updated FROM progress WHERE user_id=? "
+                             "ORDER BY first_done", (user_id,)).fetchall()
+        # `updated` is the COURSE's last change (the Learn page's "last exercise finished"): a
+        # namespaced row (the book's exercises) is progress too, but not in the course
+        course = [r for r in rows if COURSE_RE.match(r["lesson"])]
+        return {"stars": {r["lesson"]: r["stars"] for r in rows},
+                "done": {r["lesson"]: r["first_done"] for r in rows},
+                "updated": max((r["updated"] for r in course), default=None)}
+
+    def record_progress(self, user_id: int, stars: dict) -> dict:
+        """Raises each lesson to the stars given, never lowers one: two browsers, or one
+        that is out of date, can only add to what the account has."""
+        now = time.time()
+        with self.lock, self.connect() as c:
+            for lesson, n in stars.items():
+                c.execute("INSERT INTO progress(user_id,lesson,stars,first_done,updated) VALUES(?,?,?,?,?) "
+                          "ON CONFLICT(user_id,lesson) DO UPDATE SET stars=excluded.stars, updated=excluded.updated "
+                          "WHERE excluded.stars > progress.stars", (user_id, lesson, n, now, now))
+        return self.progress(user_id)
+
+    def learners(self) -> list[dict]:
+        """Everybody who has done at least one lesson, furthest first (the `progress` CLI)."""
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT u.id, u.email, u.name, COUNT(*) AS lessons, SUM(p.stars) AS stars, MAX(p.updated) AS updated "
+                "FROM progress p JOIN users u ON u.id=p.user_id GROUP BY u.id ORDER BY lessons DESC, stars DESC")]
+
 
 # ------------------------------------------------------------------------- the mail
 
@@ -625,6 +702,23 @@ def norm_anchor(anchor) -> dict:
     return anchor
 
 
+def norm_stars(stars) -> dict:
+    """{lesson id: stars 0..3}; a zero is dropped, since it records nothing."""
+    if not isinstance(stars, dict):
+        raise HttpError(400, "stars must be an object")
+    if len(stars) > MAX_LESSONS:
+        raise HttpError(400, f"at most {MAX_LESSONS} lessons")
+    out = {}
+    for k, v in stars.items():
+        if not isinstance(k, str) or not LESSON_RE.match(k):
+            raise HttpError(400, "a lesson is a letter and a number, like B2, or a namespaced id, like book:V2.1.ex4")
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_STARS:
+            raise HttpError(400, f"stars are a whole number from 0 to {MAX_STARS}")
+        if v:
+            out[k] = v
+    return out
+
+
 # ------------------------------------------------------------------------- the server
 
 class RateLimit:
@@ -670,6 +764,9 @@ class App:
             ("POST", re.compile(r"^/api/admin/invites$"), self.admin_invite),
             ("DELETE", re.compile(r"^/api/admin/invites/(\d+)$"), self.admin_invite_delete),
             ("POST", re.compile(r"^/api/admin/users/(\d+)/access$"), self.admin_access),
+            ("POST", re.compile(r"^/api/leaderboard/grant$"), self.leaderboard_grant),
+            ("GET", re.compile(r"^/api/progress$"), self.progress),
+            ("POST", re.compile(r"^/api/progress$"), self.progress_record),
         ]
 
     # each handler: (req, *groups) -> (status, body dict, extra headers list)
@@ -721,6 +818,18 @@ class App:
         req.require_user()
         return 200, self.store.credit(), []
 
+    def progress(self, req):
+        """The reader's own course.  Nobody signed in is an answer, not an error."""
+        if not req.user:
+            return 200, {"user": None, "progress": None}, []
+        return 200, {"user": self.store.user_json(req.user, me=True),
+                     "progress": self.store.progress(req.user["id"])}, []
+
+    def progress_record(self, req):
+        u = req.require_user()
+        stars = norm_stars(req.json().get("stars"))
+        return 200, {"progress": self.store.record_progress(u["id"], stars)}, []
+
     def threads(self, req):
         req.require_user()
         page = norm_page((req.query.get("page") or [""])[0])
@@ -751,6 +860,24 @@ class App:
 
     def comment_delete(self, req, cid):
         return 200, self.store.delete_comment(req.require_user(), int(cid)), []
+
+    def leaderboard_grant(self, req):
+        """The signed-in person, vouched for to the official leaderboard for five minutes: to allow one
+        workspace's sign-in code (purpose "link"), or to see and revoke their keys ("manage")."""
+        u = req.require_user()
+        b = req.json()
+        purpose, code = b.get("purpose"), b.get("code")
+        if purpose not in ("link", "manage"):
+            raise HttpError(400, "purpose must be link or manage")
+        if purpose == "link":
+            if not isinstance(code, str) or not re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}", code):
+                raise HttpError(400, "a sign-in code looks like ABCD-EFGH")
+        else:
+            code = None
+        secret = os.environ.get("QCCD_ACCOUNT_SECRET", "")
+        if len(secret) < 32:
+            raise HttpError(503, "signing in to the leaderboard is not set up on this server yet")
+        return 200, {"grant": sign_grant(secret, u, purpose, code), "user": {"name": u["name"]}}, []
 
     def admin(self, req):
         u = req.require_user()
@@ -1016,6 +1143,9 @@ def main(argv=None) -> int:
     v.add_argument("--db", required=True)
     t = sub.add_parser("threads", help="list every thread")
     t.add_argument("--db", required=True)
+    r = sub.add_parser("progress", help="who has done which lessons of the course")
+    r.add_argument("--db", required=True)
+    r.add_argument("email", nargs="?", help="one reader's lessons, one per line")
     a = ap.parse_args(argv)
     try:
         return dispatch(a)
@@ -1073,6 +1203,22 @@ def dispatch(a) -> int:
         for th in store.all_threads(10000):
             first = th["comments"][0]["text"] if th["comments"] else ""
             print(f"{th['id']:4d}  {th['page']:40s} {th['user']['name']:20s} {len(th['comments'])} msg  {first[:60]!r}")
+        return 0
+    if a.cmd == "progress":
+        stamp = lambda t: time.strftime("%Y-%m-%d %H:%M", time.gmtime(t)) if t else "-"
+        if a.email:
+            email = norm_email(a.email)
+            with store.connect() as c:
+                row = c.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+            if row is None:
+                print(f"no account for {email}", file=sys.stderr)
+                return 1
+            p = store.progress(row["id"])
+            for lesson, n in p["stars"].items():
+                print(f"{lesson:4s} {'*' * n:3s}  first done {stamp(p['done'][lesson])}")
+            return 0
+        for x in store.learners():
+            print(f"{x['id']:4d}  {x['email']:40s} {x['lessons']:3d} lessons {x['stars']:3d} stars  {stamp(x['updated'])}  {x['name']}")
         return 0
     return 2
 

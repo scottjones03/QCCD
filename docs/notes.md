@@ -23,9 +23,9 @@ reproducible here (the deck artifact and the `Knowledge/` graph are not in this 
 | **corner** | a property of a **loop**, not of a node: where the loop's in- and out-direction differ. `corner_endpoints[seg] == 2` means the segment contains a whole turn | `Device.corners` |
 | **cycle** | one machine step. One instruction is one cycle, except a `loop_shift` template with `|delta| > 1`, which decomposes into `|delta|` unit sub-cycles, each rule-checked separately | `replay.py:123-161` |
 | **class (SIMD class)** | a declared movement template. A class fixes **(type, direction)**; participation is *variadic* — each site may join or opt out via its switch. `max_simd_classes_per_cycle = 1` on all nine devices | `arch.simd_classes` |
-| **movement broadcast** | one DC waveform on one channel drives every site wired to it. Declaring the movement (direction + amount) first and the participant set second is exactly what the ADL does. Bounded by R4 / R4d / R19 | `control.channels` |
+| **movement broadcast** | one DC waveform on one channel drives every site wired to it. Declaring the movement (direction + amount) first and the participant set second is exactly what the ADL does. Bounded by R4 / R4d / R19b | `control.channels` |
 | **laser broadcast** | one fixed-frequency laser enters a fibre under the chip and is split 2ⁿ ways to reach many sites at once, so those sites get the **same gate** in parallel. A different pathway, different hardware, different rules — R12 and R4c's optical clause. R4b is what keeps the two from sharing a cycle | `control.optical` |
-| **electrode frame** | whether a movement waveform acts in the **lab frame** (electrodes fixed to the chip axes, so +x and −x are different waveforms and a bend needs its own) or the **path frame** (electrodes tiled along the trap axis, so "advance one well" is one instruction even round a corner). R19; declared by `control.channels.frame`, default `path` | `control.channels.frame` |
+| **electrode frame** | whether a movement waveform acts in the **lab frame** (electrodes fixed to the chip axes, so +x and −x are different waveforms and a bend needs its own) or the **path frame** (electrodes tiled along the trap axis, so "advance one well" is one instruction even round a corner). R19b; declared by `control.channels.frame`, default `path` | `control.channels.frame` |
 | **`entails`** | a property of the *class*, not of occupancy: a `dock` lifts an ion out of one potential into another, so it costs `split` + `merge`; a conveyor rotation costs neither | `arch.entails()` |
 | **expanded graph** | the explicit node/segment/loop graph a `.arch.json` becomes on `load()`. Compact (`generator` + `params`) and expanded are two spellings of one device; everything downstream reads only the expanded one, and every derived quantity above is *counted off it*, never declared | `Device`, §1.1 |
 
@@ -744,7 +744,7 @@ treating it as one thing. It is two, on two different pieces of hardware:
 | what one drive does | moves many ions **the same way** | applies the **same gate** at many sites |
 | what fixes the operation | (type, direction) — R4 | one laser, one frequency |
 | what bounds the count | `max_simd_classes_per_cycle` — R4 | the splitter fan-out |
-| producible? | R4d (per cycle), R19 (per device) | R4c's optical clause |
+| producible? | R4d (per cycle), R19b (per device) | R4c's optical clause |
 | opting out | per-site switch — R4d | `optical.per_zone_switch` |
 | kept apart | — | R4b: never in one cycle |
 
@@ -780,7 +780,7 @@ corner-then-rows schedule, but that is a consequence of its channel map and not 
 corners, so the site that goes `+y` under `+1` is not the site that goes `−y` under `−1`,
 and a four-group map cut for `+1` asks one of its channels for two waveforms under `−1`.
 A device that must turn both ways needs the **common refinement** — 6 groups
-(70/70/1/1/1/1) on the shipped ring. R19 found this; I had assumed four would do.
+(70/70/1/1/1/1) on the shipped ring. R19b found this; I had assumed four would do.
 
 **The serialised schedule, when you are short of channels.** With one broadcast group the
 rotation must run as phases, and the ordering is constrained — you have to vacate before
@@ -814,7 +814,7 @@ physics.
 | kind | meaning | members |
 |---|---|---|
 | **P** — program invariant | a schedule can violate it | R1 R2 R3 R4 R4b **R4c** R4d R5 R6 R6b R7 R7c R8 R11a R12 R13 R14 |
-| **A** — architecture | a device violates it with no program at all | R11b **R19** |
+| **A** — architecture | a device violates it with no program at all | R11b **R19b** |
 | **M** — cost-model contract | only a model can violate it | R15 R16 R17 R18 |
 | **S** — self-consistency | claim vs replay | R9 |
 | **C** — circuit correctness | out of tree, discharged by the Lean checker | R10 |
@@ -882,15 +882,15 @@ the disagreement.
 
 ![R4c](img/rules/R4c2_optical_broadcast.gif)
 
-**R19** *(new)* — **a lab-frame tiling needs one channel group per direction it turns.**
+**R19b** *(new)* — **a lab-frame tiling needs one channel group per direction it turns.**
 An architecture rule, like R11(b): no program variable, fires with no program at all.
 Which frame a device is in is *declared* (`control.channels.frame`, default `path`), so no
 shipped device changes verdict without an edit, and every one of the nine reports an
 explicit skip **reason** rather than a silent pass.
 
-![R19](img/rules/R19_electrode_frame.png)
+![R19b](img/rules/R19_electrode_frame.png)
 
-![R19](img/rules/R19b_both_directions.png)
+![R19b](img/rules/R19b_both_directions.png)
 
 
 **R5** — no exchange across one segment in one step.
