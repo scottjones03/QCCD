@@ -241,6 +241,15 @@ PAPERS: list[dict] = [
                         "paper": {"last_start_us": [5325, "Table 2", "printed"]}},
              "label": "the same, with the code as of 2024 (junction entry and exit 100 µs each)",
              "no_studio": "the switch joins every pair of junctions by two parallel segments, an all-to-all junction network; our language describes surface traps, which cannot hold it, so it is replayed but not drawn"},
+        ] + [
+            {"id": f"wise_rot_d{d}_c2", "file": f"wise_rot_d{d}_c2.schedule.json.gz",
+             "importer": "jones", "profile": "JONES", "law": "jones",
+             "circuit": {"kind": "stim", "file": f"rotated_memory_z_d{d}_r1.stim"},
+             "expect": {"tool": {"last_start_us": [
+                 "metrics", "time for operations (us) = max(parallelOpsMap.keys())*1e6 [start of last step]"]}},
+             "label": f"rotated surface code d={d}, artifact WISE global reconfiguration, capacity 2",
+             "no_studio": "the artifact records WISE reconfiguration as one global permutation with a formula duration, without internal shuttle paths; replayed as a lumped state transition"}
+            for d in (2, 3, 6)
         ],
     },
     # -------------------------------------------------------------------- TISCC
@@ -602,6 +611,10 @@ OURS: dict[str, dict] = {
         "runs": [{"id": f"grid_rot_d{d}_c2_ours", "file": f"ours/grid_rot_d{d}_c2_ours.schedule.json.gz",
                   "against": f"grid_rot_d{d}_c2", "same_ops": "counts", "profiles": ("JONES",),
                   "label": f"rotated surface code d={d}, one round, grid, capacity 2"}
+                 for d in (2, 3, 6, 12)]
+                 + [{"id": f"grid_rot_d{d}_c2_wise", "file": f"ours/grid_rot_d{d}_c2_wise.schedule.json.gz",
+                    "against": f"grid_rot_d{d}_c2", "same_ops": "counts", "profiles": ("JONES_WISE",),
+                    "label": f"rotated surface code d={d}, WISE broadcast control (one waveform per cycle)"}
                  for d in (2, 3, 6, 12)],
         "found": "The paper's own grid schedules fail the circuit check: a data qubit meets two of its "
                  "CNOTs in an order the circuit does not allow. Ours keep every qubit's CNOTs in exactly "
