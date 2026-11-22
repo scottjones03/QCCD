@@ -140,7 +140,7 @@
 </style>
 <script>
 (function(){
-  if(window.self !== window.top) return;                  // an example embedded in another page
+  if(typeof location === 'undefined' || window.self !== window.top) return;
   if(/(^|[#&])embed(&|$)/.test(location.hash)) return;
   var PORT = 47100;                                        // qccd/workspace/mirror.py WEB_PORT
   var PANEL = '<button class="qa-x" type="button" aria-label="close">&times;</button>'

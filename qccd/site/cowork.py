@@ -153,7 +153,7 @@ the workspace, what is and is not tested, and the security model.</p>
 
 STUDIO_JS = r"""
 (function(){
-  if (window.self !== window.top) return;                 // an embed inside another page
+  if (typeof location === 'undefined' || window.self !== window.top) return;
   if (/^#embed/.test(location.hash)) return;
   var nav = document.getElementById('sitenav');
   if (!nav || document.getElementById('qa-btn')) return;
