@@ -1439,9 +1439,13 @@ def schedule(circuit: list[tuple[str, str]], device: PortGraph, *, law: QCCDSimP
              profile=None, fill: int | None = None, qubits: list[str] | None = None,
              objective: str = "makespan", seed: int = 0, time_budget_s: float = 60,
              knobs: Sequence[Knobs] | None = None, log: Callable[[str], None] | None = None,
+             admit: Callable[[TimedSchedule], bool] | None = None,
              **kw) -> TimedSchedule:
     """Search knob settings within the time budget; return the best schedule that the checker
-    accepts under both QCCDSim bookkeepings (and ``profile`` if given)."""
+    accepts under both QCCDSim bookkeepings (and ``profile`` if given).
+
+    An importer may supply ``admit`` to limit the candidates to schedules it can express.
+    """
     dev = device
     if fill is not None:
         dev = PortGraph(sites={k: {**v, "fill": min(int(fill), int(v["capacity"]))}
@@ -1465,6 +1469,8 @@ def schedule(circuit: list[tuple[str, str]], device: PortGraph, *, law: QCCDSimP
         kinds = {e.kind for e in s.events}
         if not kinds <= set(ALLOWED_KINDS):
             raise AssertionError(f"builder emitted {kinds - set(ALLOWED_KINDS)}")
+        if admit is not None and not admit(s):
+            continue
         reps = verify(s, circuit, law)
         if profile is not None and profile not in (QCCDSIM, QCCDSIM_PHYSICAL):
             reps[profile.name] = check(s, profile, duration=qccdsim_duration(law), circuit=circuit)
