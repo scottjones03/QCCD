@@ -111,6 +111,7 @@ class _Dev:
                 e0 = pg.segments[s0]
                 first = e0[1] if e0[0] == a else e0[0]
                 heap = [(0.0, 0, s0, first, (s0,), (), ())]
+                settled: set[str] = set()
                 k = 1
                 while heap:
                     c, _, seg, at, segs, nodes, mvs = heapq.heappop(heap)
@@ -125,8 +126,13 @@ class _Dev:
                         if old is None or leg.est < old.est:
                             self.legs[(a, at)] = leg
                         continue
-                    if at in nodes:
+                    # Junction transit time depends only on the junction.
+                    # With nonnegative travel times the first arrival is
+                    # cheapest, and reversing its incoming edge only adds
+                    # a cycle. Keep port-specific arrivals at traps above.
+                    if at in settled:
                         continue
+                    settled.add(at)
                     for s1 in inc[at]:
                         if s1 == seg:
                             continue
